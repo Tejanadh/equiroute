@@ -4,6 +4,8 @@ Solana execution terminal for tokenized stocks. It ranks live Jupiter routes acr
 
 A missing Jupiter route stays an error. A high-impact fill is labeled a trap and is left out of the liquid spread.
 
+Live desk: https://equiroute-lilac.vercel.app
+
 ## Quickstart
 
 ```bash
@@ -72,8 +74,6 @@ Executable routes use Jupiter Swap v1:
 - The browser deserializes the versioned transaction and signs it with Phantom or Solflare. EquiRoute does not hold a signing key.
 
 ## Screenshots
-
-Add these before the demo push. Paths are relative to the repo root.
 
 ![Terminal overview](docs/screenshots/01-terminal.png)
 
