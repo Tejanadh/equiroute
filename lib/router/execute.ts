@@ -1,4 +1,5 @@
 import { JupiterError, quoteUsdcToMint, type JupiterLane } from "../jupiter.ts";
+import { BUSY_QUOTE, releaseDeskQuote } from "./busy.ts";
 import type { RegistryLeg, RegistryTicker } from "../registry/load.ts";
 import { mapPool } from "../pool.ts";
 import { decimalsForQuote, fetchOnChainMintDecimals } from "../solana-mints.ts";
@@ -73,7 +74,7 @@ export async function executeTicker(ticker: RegistryTicker, usdcAtoms: bigint, k
     });
   }
   const liquid = summarizeLiquid(liquidRows);
-  return {
+  const quote = {
     symbol: ticker.symbol,
     name: ticker.name,
     spentMicroUsd: usdcAtoms.toString(),
@@ -104,6 +105,11 @@ export async function executeTicker(ticker: RegistryTicker, usdcAtoms: bigint, k
       };
     }),
   };
+  if (lane === "interactive") {
+    const released = releaseDeskQuote(quote);
+    if (!("symbol" in released)) throw new JupiterError(BUSY_QUOTE);
+  }
+  return quote;
 }
 
 async function quoteLeg(leg: RegistryLeg, usdcAtoms: bigint, lane: JupiterLane): Promise<{

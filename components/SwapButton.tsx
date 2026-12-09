@@ -4,7 +4,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { VersionedTransaction } from "@solana/web3.js";
 import { useState } from "react";
 
-export function SwapButton({ quoteResponse }: { quoteResponse: Record<string, unknown> }) {
+export function SwapButton({ quoteResponse, legs }: { quoteResponse: Record<string, unknown>; legs?: unknown }) {
   const { publicKey, sendTransaction, connected } = useWallet();
   const { connection } = useConnection();
   const [pending, setPending] = useState(false);
@@ -20,7 +20,7 @@ export function SwapButton({ quoteResponse }: { quoteResponse: Record<string, un
       const response = await fetch("/api/swap", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ quoteResponse, userPublicKey: publicKey.toBase58() }),
+        body: JSON.stringify({ quoteResponse, userPublicKey: publicKey.toBase58(), legs }),
       });
       const body = await response.json() as { swapTransaction?: string; error?: string };
       if (!response.ok || typeof body.swapTransaction !== "string") {

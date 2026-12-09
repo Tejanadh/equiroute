@@ -60,6 +60,11 @@ export async function GET(request: Request): Promise<NextResponse> {
     for (const leg of ready) leg.decimals = null;
   }
 
-  const quoted = await executeTicker({ symbol: underlying.symbol, name: underlying.name, legs: ready }, spent, true);
-  return NextResponse.json({ ok: true, ...quoted, legs: [...quoted.legs, ...failures] });
+  try {
+    const quoted = await executeTicker({ symbol: underlying.symbol, name: underlying.name, legs: ready }, spent, true);
+    return NextResponse.json({ ok: true, ...quoted, legs: [...quoted.legs, ...failures] });
+  } catch (error) {
+    const message = error instanceof Error ? error.message.slice(0, 180) : "Route failed";
+    return NextResponse.json({ ok: false, error: message }, { status: 502 });
+  }
 }

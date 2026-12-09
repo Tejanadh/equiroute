@@ -47,7 +47,7 @@ export function RouteTable({ quote }: { quote: PublicQuote }) {
                 <td>{leg.priceImpactPct}</td>
                 <td>{formatUsdFromMicro(leg.savingsMicroUsd ?? "0")}</td>
                 <td>{formatAtoms(leg.outAmount, leg.decimals)}</td>
-                <td>{leg.quoteResponse ? <SwapButton quoteResponse={leg.quoteResponse} /> : null}</td>
+                <td>{leg.quoteResponse ? <SwapButton quoteResponse={leg.quoteResponse} legs={quote.legs.map((row) => ({ ok: row.ok, issuer: row.issuer, error: row.error }))} /> : null}</td>
               </tr>
             ) : (
               <tr key={leg.id}>

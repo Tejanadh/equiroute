@@ -82,7 +82,11 @@ export function ExecutionPanel({
       const response = await fetch("/api/swap", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ quoteResponse: tradable.quoteResponse, userPublicKey: publicKey.toBase58() }),
+        body: JSON.stringify({
+          quoteResponse: tradable.quoteResponse,
+          userPublicKey: publicKey.toBase58(),
+          legs: route.legs.map((leg) => ({ ok: leg.ok, issuer: leg.issuer, error: leg.error })),
+        }),
       });
       const body = await response.json() as { swapTransaction?: string; error?: string };
       if (!response.ok || typeof body.swapTransaction !== "string") {

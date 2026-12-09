@@ -1,4 +1,5 @@
 import { buildSwapTransaction, JupiterError } from "@/lib/jupiter";
+import { rejectBusySwap } from "@/lib/router/busy";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +16,12 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (typeof body !== "object" || body === null) {
     return NextResponse.json({ ok: false, error: "Swap body was not an object." }, { status: 400 });
   }
-  const record = body as { quoteResponse?: unknown; userPublicKey?: unknown };
+  const record = body as { quoteResponse?: unknown; userPublicKey?: unknown; legs?: unknown };
   if (typeof record.userPublicKey !== "string" || !PUBKEY.test(record.userPublicKey)) {
     return NextResponse.json({ ok: false, error: "userPublicKey is not a Solana address." }, { status: 400 });
   }
+  const busy = rejectBusySwap(record.legs);
+  if (busy) return NextResponse.json({ ok: false, error: busy }, { status: 409 });
   try {
     const swapTransaction = await buildSwapTransaction(record.quoteResponse, record.userPublicKey);
     return NextResponse.json({ swapTransaction });
