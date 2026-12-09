@@ -1,4 +1,5 @@
 import "server-only";
+import { INTERACTIVE_MAX_WAIT_MS, startLimit } from "./jupiter-budget.ts";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const USDC_DECIMALS = 6;
@@ -57,6 +58,7 @@ type Waiter = {
   url: string;
   init: RequestInit;
   lane: JupiterLane;
+  enqueuedAt: number;
   resolve: (response: Response) => void;
   reject: (error: unknown) => void;
 };
@@ -86,11 +88,15 @@ function freshInit(init: RequestInit): RequestInit {
   return { ...init, signal: AbortSignal.timeout(12_000) };
 }
 
-function waitForWindow(now: number): number {
+function pruneWindow(now: number): void {
   const cutoff = now - 60_000;
   while (startedAt.length > 0 && (startedAt[0] ?? 0) < cutoff) startedAt.shift();
-  const cap = keyed() ? 45 : 20;
-  if (startedAt.length < cap) return 0;
+}
+
+/** Milliseconds until this lane may start. Scan leaves a reserve for the desk. */
+function waitForWindow(now: number, lane: JupiterLane): number {
+  pruneWindow(now);
+  if (startedAt.length < startLimit(lane, keyed())) return 0;
   return Math.max(0, (startedAt[0] ?? now) + 60_000 - now);
 }
 
@@ -123,6 +129,19 @@ function launch(waiter: Waiter): void {
   });
 }
 
+function dropStaleInteractive(now: number): boolean {
+  let dropped = false;
+  for (let index = waiters.length - 1; index >= 0; index -= 1) {
+    const waiter = waiters[index];
+    if (!waiter || waiter.lane !== "interactive") continue;
+    if (now - waiter.enqueuedAt < INTERACTIVE_MAX_WAIT_MS) continue;
+    waiters.splice(index, 1);
+    waiter.reject(new JupiterError("Jupiter is busy. Try this quote again in a few seconds."));
+    dropped = true;
+  }
+  return dropped;
+}
+
 /** Interactive quotes start immediately. Scan uses a few slots inside the minute budget. */
 async function pump(): Promise<void> {
   if (pumping) return;
@@ -130,23 +149,31 @@ async function pump(): Promise<void> {
   try {
     for (;;) {
       const now = Date.now();
-      if (blockedUntil > now || waitForWindow(now) > 0) {
-        await sleep(200);
-        continue;
-      }
+      const blocked = blockedUntil > now;
+      const interactiveWaiting = waiters.some((item) => item.lane === "interactive");
+      const scanWaiting = waiters.some((item) => item.lane === "scan");
       const interactiveCap = keyed() ? 3 : 1;
       const scanCap = keyed() ? scanSlots : 1;
-      if (waiters.some((item) => item.lane === "interactive") && interactiveInFlight < interactiveCap) {
+      const interactiveDelay = waitForWindow(now, "interactive");
+      if (interactiveWaiting && !blocked && interactiveDelay === 0 && interactiveInFlight < interactiveCap) {
         const waiter = take("interactive");
         if (waiter) launch(waiter);
         continue;
       }
-      if (waiters.some((item) => item.lane === "scan") && scanInFlight < scanCap) {
+      if (interactiveWaiting && (blocked || interactiveDelay > 0) && dropStaleInteractive(now)) continue;
+      if (interactiveWaiting) {
+        await sleep(200);
+        continue;
+      }
+      const scanDelay = waitForWindow(now, "scan");
+      if (!blocked && scanDelay === 0 && scanWaiting && scanInFlight < scanCap) {
         const waiter = take("scan");
         if (waiter) launch(waiter);
         continue;
       }
-      break;
+      if (!scanWaiting) break;
+      if (scanInFlight > 0 && (blocked || scanDelay > 0)) break;
+      await sleep(Math.min(blocked ? blockedUntil - now : scanDelay || 500, 1_000));
     }
   } finally {
     pumping = false;
@@ -156,7 +183,7 @@ async function pump(): Promise<void> {
 /** Interactive quotes jump ahead of scanner work. Still one request in flight. */
 function enqueue(url: string, init: RequestInit, lane: JupiterLane): Promise<Response> {
   return new Promise((resolve, reject) => {
-    const waiter = { url, init, lane, resolve, reject };
+    const waiter = { url, init, lane, enqueuedAt: Date.now(), resolve, reject };
     if (lane === "interactive") {
       const scanAt = waiters.findIndex((item) => item.lane === "scan");
       if (scanAt === -1) waiters.push(waiter);

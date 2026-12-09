@@ -61,7 +61,7 @@ export function Terminal({ seed }: { seed: CatalogTicker[] }) {
           if (!controller.signal.aborted) setQuotePending(false);
         }
       })();
-    }, 0);
+    }, 350);
     return () => {
       controller.abort();
       clearTimeout(timer);

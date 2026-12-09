@@ -1,6 +1,7 @@
 import {
   effectivePriceMicroUsd,
   impactFlag,
+  impactWithReference,
   MathInputError,
   savingsVersusWorstMicroUsd,
   sharesRankKey,
@@ -71,21 +72,24 @@ export function rankExecutableFills(inputs: FillInput[]): FillRow[] {
   const worst = ready[ready.length - 1];
   if (!best || !worst) return failed;
   return [
-    ...ready.map((fill) => ({
-      ok: true as const,
-      id: fill.id,
-      outAmount: fill.outAmount,
-      decimals: fill.decimals,
-      effectivePriceMicroUsd: fill.effective,
-      spreadVsBestBps: fill === best ? 0n : spreadBps(best.effective, fill.effective),
-      spreadVsReferenceBps: fill.referenceMicroUsd === null ? null : signedSpreadBps(fill.referenceMicroUsd, fill.effective),
-      priceImpactPct: fill.priceImpactPct,
-      impact: fill.impact,
-      savingsMicroUsd: fill === worst
-        ? 0n
-        : savingsVersusWorstMicroUsd(fill.outAmount, fill.decimals, fill.effective, worst.outAmount, worst.decimals),
-      best: fill === best,
-    })),
+    ...ready.map((fill) => {
+      const spreadVsReferenceBps = fill.referenceMicroUsd === null ? null : signedSpreadBps(fill.referenceMicroUsd, fill.effective);
+      return {
+        ok: true as const,
+        id: fill.id,
+        outAmount: fill.outAmount,
+        decimals: fill.decimals,
+        effectivePriceMicroUsd: fill.effective,
+        spreadVsBestBps: fill === best ? 0n : spreadBps(best.effective, fill.effective),
+        spreadVsReferenceBps,
+        priceImpactPct: fill.priceImpactPct,
+        impact: impactWithReference(fill.impact, spreadVsReferenceBps),
+        savingsMicroUsd: fill === worst
+          ? 0n
+          : savingsVersusWorstMicroUsd(fill.outAmount, fill.decimals, fill.effective, worst.outAmount, worst.decimals),
+        best: fill === best,
+      };
+    }),
     ...failed,
   ];
 }

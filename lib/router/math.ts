@@ -102,6 +102,18 @@ export function impactFlag(priceImpactPct: string): "OK" | "HIGH_IMPACT" {
   return scaled > 20_000n ? "HIGH_IMPACT" : "OK";
 }
 
+/** A fill more than 500 bps above the CoinGecko reference is a trap. No reference is not. */
+export const REFERENCE_TRAP_BPS = 500n;
+
+export function impactWithReference(
+  priceImpact: "OK" | "HIGH_IMPACT",
+  spreadVsReferenceBps: bigint | null,
+): "OK" | "HIGH_IMPACT" {
+  if (priceImpact === "HIGH_IMPACT") return "HIGH_IMPACT";
+  if (spreadVsReferenceBps !== null && spreadVsReferenceBps > REFERENCE_TRAP_BPS) return "HIGH_IMPACT";
+  return "OK";
+}
+
 /** 12 decimal places of a Token-2022 scaled-UI multiplier. 1x is `UI_SCALE`. */
 export const UI_SCALE = 1_000_000_000_000n;
 

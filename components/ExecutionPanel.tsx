@@ -2,14 +2,27 @@
 
 import { formatShareCount, formatShares4, formatUsd2, microToUsd } from "@/components/display";
 import { bestExecutable, nextLiquidLeg } from "@/components/quote-view";
+import { amountMatchesSpent, confirmationFailure } from "@/lib/router/buy-guard";
 import { formatBps, formatImpactPct, shortMint } from "@/lib/router/format";
 import type { CatalogTicker, PublicLeg, PublicQuote } from "@/lib/router/public";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { VersionedTransaction } from "@solana/web3.js";
+import { Connection, VersionedTransaction } from "@solana/web3.js";
 import { useState } from "react";
 
 const CLIPS = ["100", "1000", "5000", "10000"] as const;
+
+async function pollSignature(connection: Connection, signature: string): Promise<{ err: unknown } | null> {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    const { value } = await connection.getSignatureStatuses([signature]);
+    const status = value[0];
+    if (status?.err) return status;
+    if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") return status;
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  }
+  return null;
+}
 
 function clipLabel(clip: string): string {
   if (clip === "100") return "$100";
@@ -44,7 +57,9 @@ export function ExecutionPanel({
   const [phase, setPhase] = useState<"idle" | "signing" | "confirming" | "confirmed">("idle");
   const [swapError, setSwapError] = useState<string | null>(null);
   const [signature, setSignature] = useState<string | null>(null);
-  const route = quote && quote.symbol === ticker ? quote : null;
+  const quoted = quote && quote.symbol === ticker ? quote : null;
+  const amountMatches = quoted ? amountMatchesSpent(amount, quoted.spentMicroUsd) : false;
+  const route = quoted && !pending && amountMatches ? quoted : null;
   const tradable = route ? bestExecutable(route) : undefined;
   const next = route ? nextLiquidLeg(route) : undefined;
   const shares = tradable?.outAmount && tradable.decimals !== undefined ? formatShareCount(tradable.outAmount, tradable.decimals) : "—";
@@ -54,12 +69,12 @@ export function ExecutionPanel({
   const efficiency = route?.bestLiquid && next?.effectivePriceMicroUsd ? fillRatio(route.bestLiquid.effectivePriceMicroUsd, next.effectivePriceMicroUsd) : null;
 
   async function execute() {
-    if (side !== "buy") return;
+    if (side !== "buy" || pending) return;
     if (!connected || !publicKey) {
       setVisible(true);
       return;
     }
-    if (!tradable?.quoteResponse || !route) return;
+    if (!tradable?.quoteResponse || !route || !amountMatchesSpent(amount, route.spentMicroUsd)) return;
     setPhase("signing");
     setSwapError(null);
     setSignature(null);
@@ -78,10 +93,20 @@ export function ExecutionPanel({
       const raw = Uint8Array.from(atob(body.swapTransaction), (char) => char.charCodeAt(0));
       const tx = VersionedTransaction.deserialize(raw);
       const sig = await sendTransaction(tx, connection);
-      setPhase("confirming");
-      const latest = await connection.getLatestBlockhash("confirmed");
-      await connection.confirmTransaction({ signature: sig, ...latest }, "confirmed");
       setSignature(sig);
+      setPhase("confirming");
+      const status = await pollSignature(connection, sig);
+      if (!status) {
+        setSwapError("The signature was sent, but confirmation did not finish.");
+        setPhase("idle");
+        return;
+      }
+      const failure = confirmationFailure(status);
+      if (failure) {
+        setSwapError(failure);
+        setPhase("idle");
+        return;
+      }
       setPhase("confirmed");
     } catch (caught) {
       setSwapError(caught instanceof Error ? caught.message : "Swap failed.");
@@ -123,7 +148,7 @@ export function ExecutionPanel({
     <aside className="ticket">
       <div className="mode">
         <button type="button" className={side === "buy" ? "buy on" : "buy"} onClick={() => setSide("buy")}>Buy</button>
-        <button type="button" className={side === "sell" ? "sell on" : "sell"} onClick={() => setSide("sell")}>Sell</button>
+        <button type="button" className="sell" disabled title="Sell is quote-only">Sell</button>
       </div>
       <div className="ticket-card">
         {side === "buy" ? usdcBox : shareBox}
@@ -134,14 +159,14 @@ export function ExecutionPanel({
             <IssuerRow key={leg.id} index={index} leg={leg} bestIssuer={route.bestLiquid?.issuer ?? null} bestMicro={route.bestLiquid?.effectivePriceMicroUsd ?? null} />
           )) : <p className="via wait">Waiting on {ticker}.</p>}
         </div>
-        <button type="button" className={side === "buy" && tradable ? "cta ready" : "cta"} disabled={side !== "buy" || (connected && (phase === "signing" || phase === "confirming" || !tradable))} onClick={() => void execute()}>
-          {side === "sell" ? "Sell is quote-only" : tradable ? "Execute best route" : "Waiting on quote"}
+        <button type="button" className={side === "buy" && tradable ? "cta ready" : "cta"} disabled={pending || !amountMatches || !tradable || phase === "signing" || phase === "confirming"} onClick={() => void execute()}>
+          {tradable ? "Execute best route" : "Waiting on quote"}
         </button>
+        <p className="via">Sell is quote-only.</p>
         <p className="status-line num">
-          {side === "sell" ? "Sell is the inverse quote. Execution uses the buy route." : null}
           {phase === "signing" ? "Signing…" : null}
           {phase === "confirming" ? "Confirming…" : null}
-          {phase === "confirmed" && signature ? <a href={`https://solscan.io/tx/${signature}`}>Confirmed · Solscan</a> : null}
+          {signature ? <a href={`https://solscan.io/tx/${signature}`}>{phase === "confirmed" ? "Confirmed · Solscan" : "Signature · Solscan"}</a> : null}
           {swapError ? <span className="bad">{swapError}</span> : null}
         </p>
       </div>

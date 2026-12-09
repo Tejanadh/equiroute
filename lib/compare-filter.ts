@@ -30,15 +30,19 @@ export function offByMoreThan3Percent(price: number, anchor: number): boolean {
 
 /**
  * Keep routes within 3% of the median fill and within 3% of the reference.
- * A missing reference skips only the reference check.
+ * Two prices sit on either side of their own median, so the median band applies
+ * only once there are at least three routes. A missing reference skips only the reference check.
  */
 export function filterRoutes(routes: readonly PricedRoute[], reference: number | null): { kept: PricedRoute[]; dropped: DroppedRoute[] } {
-  const mid = median(routes.map((route) => route.effectivePrice));
+  const useMedian = routes.length >= 3;
+  const mid = useMedian ? median(routes.map((route) => route.effectivePrice)) : null;
   const kept: PricedRoute[] = [];
   const dropped: DroppedRoute[] = [];
   for (const route of routes) {
     const reasons: string[] = [];
-    if (mid === null || offByMoreThan3Percent(route.effectivePrice, mid)) reasons.push("more than 3% off the median route");
+    if (useMedian && (mid === null || offByMoreThan3Percent(route.effectivePrice, mid))) {
+      reasons.push("more than 3% off the median route");
+    }
     if (reference !== null && offByMoreThan3Percent(route.effectivePrice, reference)) {
       reasons.push("more than 3% off the CoinGecko reference");
     }
